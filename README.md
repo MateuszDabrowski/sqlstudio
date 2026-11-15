@@ -22,9 +22,9 @@ SQL Studio is one Cloud Page, two Code Resources and an Installed Package. An ad
 | `src/code-resources/sql-studio-frontend.min.js` | SQL Studio Frontend | a JavaScript Code Resource |
 | `src/cloud-page/sql-studio.html` | SQL Studio | the Cloud Page users open |
 
-`src/code-resources/sql-studio-frontend.js` is the same code with its comments, for reading. Paste the `.min.js`: Marketing Cloud Engagement served the readable file in 18 seconds against 2 for the `.min.js` on the author's account.
+`src/code-resources/sql-studio-frontend.js` is the same code with its comments, for reading. Paste the `.min.js`: the readable file is about three times its size. The Backend file is compact too, with its comments removed so that MCE handles each call about 1.2 s faster. `src/code-resources/sql-studio-backend.readable.html` is the same code with its comments, for reading, and is not pasted.
 
-To update, keep each file's settings section and replace everything below its "APP CODE" line. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
+To update, keep each file's settings section and replace everything below its "APP CODE" line. To update to 1.5.0, paste all three files: the new Cloud Page keeps the Frontend in the browser, so that a later open of the same build does not download it again. The older Cloud Page works with the new Frontend and keeps no copy. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), step 8, has the steps. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
 ## Refresh tokens
 

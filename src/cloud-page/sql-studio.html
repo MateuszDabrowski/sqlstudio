@@ -386,7 +386,8 @@
         /* 5.1. Get session code and the optional post-setup flag from the query string. L1: validate
         the session's shape before it is used in any Lookup filter - anything that is not GUID-shaped
         is treated the same as "no session" and sent back to sign in, so a malformed `s` never reaches
-        a Lookup. Only the exact value 'created' counts for setup; anything else is treated as absent. */
+        a Lookup. Only the exact value 'pending', which the Backend adds when a sign-in created the Auth Log,
+        counts for setup. Anything else is treated as absent. */
         var session = queryParam('s');
         var sessionIsValid = /^[0-9a-fA-F-]{36}$/.test(session);
         var isSetupPending = queryParam('setup') === 'pending';
@@ -443,21 +444,24 @@
         } else {
 
             /* 5.4. The display name and email for the header (blank if missing). The values are
-            injected into a JavaScript string literal below: strip anything that could break it. */
+            injected into a JavaScript string literal below: strip anything that could break it. The
+            Frontend's address goes into one too, in the loader and in the page's last script, and is
+            stripped the same way. */
             var userName = (authRow.userName == undefined) ? '' : String(authRow.userName);
             var userEmail = (authRow.userEmail == undefined) ? '' : String(authRow.userEmail);
             userName = stripChars(userName, '\\\'"<>\r\n');
             userEmail = stripChars(userEmail, '\\\'"<>\r\n');
+            var frontendAddress = stripChars(frontendURL, '\\\'"<>\r\n');
 
             /* --------------------------------------------------------------------- */
             /* ------------------------------- 6. APP -------------------------------- */
             /* --------------------------------------------------------------------- */
 
             /* An inline style, applied before the app div, paints the page in the theme the app is
-            about to use, so it does not flash while the SQL Studio Frontend bundle loads. It reads the
-            ss.settings localStorage entry as Settings.load does: colorTheme 'light', 'dark' or
-            'system' (the operating system's mode, dark where the browser cannot say), or, from before
-            0.6.0, theme 'light'. */
+            about to use, so it does not flash while SQL Studio Frontend loads: seconds for a download,
+            a moment when the browser has kept it. It reads the ss.settings localStorage entry as
+            Settings.load does: colorTheme 'light', 'dark' or 'system' (the operating system's mode,
+            dark where the browser cannot say), or, from before 0.6.0, theme 'light'. */
             startDocument();
             Write('<style>html, body { margin: 0; background: #212121; }');
             Write('html.ss-preload-light, html.ss-preload-light body { background: #F5F6F7; }<\/style>');
@@ -474,7 +478,7 @@
             Write('    userName: \'' + userName + '\',');
             Write('    userEmail: \'' + userEmail + '\',');
             Write('    userKey: \'' + (/^[0-9a-f]{8}$/.test(authRow.userKey) ? authRow.userKey : '') + '\',');
-            Write('    version: \'1.4.2\',');
+            Write('    version: \'1.5.0\',');
             Write('    mock: false,');
             Write('    setupPending: ' + (isSetupPending ? 'true' : 'false') + ',');
             Write('    monacoBase: \'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs\',');
@@ -484,11 +488,11 @@
 
             /* The hidden frame a background renewal signs in through ends on this page, and needs none of the
             app: it only has to tell the app it has arrived. The Frontend does that too, in boot(), but only
-            after the Monaco loader and the 1.6 MB bundle have downloaded and parsed, on the app's own thread, as
+            after the Monaco loader and the whole Frontend have downloaded and parsed, on the app's own thread, as
             this frame is the same origin (a renewal took 24.4 s on the author's org, 2026-10-04). So the frame
-            says so here and then stops, before the page runs either script, and boot() stays as the fallback for
-            a Cloud Page that lacks this. The browser may have started downloading the two scripts already, as it
-            reads ahead of a running script, and the stop cancels that. The app reads the frame's address while
+            says so here and then stops, before the page runs any script below, and boot() stays as the fallback
+            for a Cloud Page that lacks this. The browser may have started downloading the Monaco loader already,
+            as it reads ahead of a running script, and the stop cancels that. The app reads the frame's address while
             it answers frameArrived, so the stop comes after it, and nothing reads the frame once it has stopped.
             The name is the Frontend's RENEW_FRAME_NAME, and the build's tests check that the two match. */
             Write('<script>');
@@ -498,16 +502,513 @@
             Write('}');
             Write('<\/script>');
 
+            /* whoami is the last thing an open waits for, and the Backend takes 2.3 to 3.2 seconds to answer
+            a call (the author's org, 2026-11-11). So the page asks it here, while the Frontend downloads, and
+            leaves the request in window.SQLStudioEarly.whoami as { session, startedAt, promise }. The Frontend
+            takes the answer in place of a whoami of its own, when it is for the session it works with. The
+            request is the one the Frontend sends: the same body, header and credentials. The promise never
+            rejects. It gives { json, at, clockAt }, the Backend's answer with Date.now() and performance.now()
+            when it came, or null for a request that failed, was stopped, or was answered with something that
+            is not JSON, and the Frontend then asks whoami itself, with its own retry and waits. The request
+            is stopped after 30 seconds, and the Frontend stops waiting for it at the same limit by a timer of
+            its own, so nothing here can hold the app. A Frontend from before 1.5.0 never reads the request,
+            and sends its own: one whoami more, and nothing else changes. Nothing is asked in the hidden frame
+            of a background renewal, in a browser without fetch, or where the config says the Backend is a
+            mock, which no page written here does. The script is one try, in a tag of its own, so no failure
+            in it reaches the scripts after it. */
+            Write('<script>');
+            Write('(function () {');
+            Write('    try {');
+            Write('        var config = window.SQLStudioConfig;');
+            Write('        if (window.name === \'sqlstudio-renew\' || !window.fetch || config.mock) return;');
+            Write('        var controller = window.AbortController ? new window.AbortController() : null;');
+            Write('        var request = {');
+            Write('            method: \'POST\',');
+            Write('            headers: { \'Content-Type\': \'application/json\' },');
+            Write('            body: JSON.stringify({ action: \'whoami\', session: config.session, payload: {} }),');
+            Write('            credentials: \'same-origin\'');
+            Write('        };');
+            Write('        var timer = null;');
+            Write('        if (controller) {');
+            Write('            request.signal = controller.signal;');
+            Write('            timer = window.setTimeout(function () { controller.abort(); }, 30000);');
+            Write('        }');
+            Write('        var startedAt = Date.now();');
+            Write('        var promise = window.fetch(config.backendUrl, request).then(function (response) {');
+            Write('            return response.text();');
+            Write('        }).then(function (text) {');
+            Write('            var json = JSON.parse(text);');
+            Write('            if (!json || typeof json !== \'object\') return null;');
+            Write('            return {');
+            Write('                json: json,');
+            Write('                at: Date.now(),');
+            Write('                clockAt: (window.performance && window.performance.now) ? window.performance.now() : null');
+            Write('            };');
+            Write('        }).then(null, function () {');
+            Write('            return null;');
+            Write('        }).then(function (answer) {');
+            Write('            if (timer !== null) window.clearTimeout(timer);');
+            Write('            return answer;');
+            Write('        });');
+            Write('        window.SQLStudioEarly = {');
+            Write('            whoami: {');
+            Write('                session: config.session,');
+            Write('                startedAt: startedAt,');
+            Write('                promise: promise');
+            Write('            }');
+            Write('        };');
+            Write('    } catch (e) {}');
+            Write('}());');
+            Write('<\/script>');
+
+            /* The Frontend's loader. Marketing Cloud Engagement sends the Frontend without the headers a browser
+            needs to keep it, so a script tag downloads all of it on every open: about 2 seconds on a fast day
+            and 13 to 38 on a slow one (the author's org, 2026-11-12 and 2026-11-11). This script downloads the
+            Frontend itself, as a stream, and keeps a copy in the browser's Cache Storage. The next open of the
+            same build then stops its download as soon as it has read the build's name from the first lines.
+            A Frontend from 1.5.0 names itself in its first five lines. Line 4 is a comment with the SHA-256
+            and the length of the body, which is everything below line 5, and the build's id is the first 8
+            characters of that hash. The script reads those lines from the start of the download and looks for
+            a copy of the body under that hash. A copy runs only when its own SHA-256 is the one this download
+            names, behind the five lines of this download, and the download is then stopped. So nothing runs
+            from the store that the server did not vouch for in this open. Otherwise the download runs to its
+            end, the text runs at once as one inline script, and its body is then stored when its SHA-256 is
+            the one line 4 names, in place of any older build of this address. The older builds are removed
+            first, so a browser that has no room for two copies still keeps the new one. A text whose body
+            differs from that hash still runs. It is not stored, and the app's About says that the file differs from the
+            build: paste the file again, whole. A Frontend from before 1.5.0 has no such line 4. It is
+            downloaded and run, and never stored.
+            Before a text is cut, hashed, run or stored it is put into one form: CRLF and CR become line feeds,
+            and the spaces, tabs and line feeds at its end become one line feed. A paste can change those, and
+            the file as it was built is in that form already.
+            Whatever goes wrong ends in the Frontend's address in one script tag, which is how every Cloud Page
+            before 1.5.0 loads it: a browser without fetch, streams, TextDecoder or URL, a Frontend on another
+            domain than the page, an answer other than 200, a download that fails or that gives nothing for 30
+            seconds, a text that leaves no app in the page. Only when that tag leaves no app either does the
+            page say so: "SQL Studio could not load its Frontend (build 1a2b3c4d, the file did not arrive).
+            Reload the page." Storage that is missing, blocked, silent or failing is never an error: the
+            download then runs to its end.
+            Every path passes one gate, settle(), which lets the first one through, stops both timers and
+            stops the download. So the app is started once, and by this script alone: the page's last script
+            leaves it alone where window.SQLStudioLoad is there. That object says what happened, for the app's
+            console line and its About: build (the id, or ''), source ('' while it loads, then 'the cache',
+            'one download', 'one file' or 'failed'), startedAt and loadedAt (performance.now(), or null),
+            fallback (why it took the one file, or '') and note (that the body differs from its hash, or '').
+            After 1.5 seconds without the app the page says "Loading SQL Studio... 42%", against the length
+            line 4 names.
+            The script is ES5, one function and one try, in a tag of its own, and it stands before the Monaco
+            loader's tag: behind that tag its request would wait for a script from another server. Its strings
+            hold no backslash, and its line ends are made with String.fromCharCode, so nothing in it depends on
+            how this page's engine writes an escape. */
+            /* LOADER BLOCK, FIRST LINE. This block can be deleted as a whole, down to and including the line that starts "LOADER BLOCK, LAST LINE": the page then loads the Frontend with one script tag, as it did before 1.5.0. */
+            Write('<script>');
+            Write('(function () {');
+            Write('    try {');
+            Write('        var state = null;');
+            Write('        var LF = String.fromCharCode(10);');
+            Write('        var CR = String.fromCharCode(13);');
+            Write('        var TAB = String.fromCharCode(9);');
+            Write('        var NO_STREAM = \'this browser cannot read the Frontend as a stream\';');
+            Write('        var LINE_STYLE = \'display:inline-block;margin:24px;padding:12px 16px;border-radius:4px;background:#4A4A4A;color:#FFFFFF;font:14px/1.5 system-ui,sans-serif\';');
+            Write('        var address = \'' + frontendAddress + '\';');
+            Write('        var isSettled = false;');
+            Write('        var watchdog = null;');
+            Write('        var lineTimer = null;');
+            Write('        var isLineDue = false;');
+            Write('        var line = null;');
+            Write('        var controller = null;');
+            Write('        var reader = null;');
+            Write('        var decoder = null;');
+            Write('        var raw = \'\';');
+            Write('        var isHeadRead = false;');
+            Write('        var head = \'\';');
+            Write('        var hash = \'\';');
+            Write('        var count = 0;');
+            Write('        var key = \'\';');
+            Write('        var cache = null;');
+            Write('        var cacheRead = null;');
+            Write('        var readClock = function () {');
+            Write('            try {');
+            Write('                var now = window.performance.now();');
+            Write('                return (typeof now === \'number\' && isFinite(now)) ? now : null;');
+            Write('            } catch (e) {');
+            Write('                return null;');
+            Write('            }');
+            Write('        };');
+            Write('        var isApp = function () {');
+            Write('            return !!(window.SQLStudio && typeof window.SQLStudio.boot === \'function\');');
+            Write('        };');
+            Write('        var tell = function (how, text) {');
+            Write('            try {');
+            Write('                if (window.console) window.console[how](\'[SQL Studio] \' + text);');
+            Write('            } catch (e) {}');
+            Write('        };');
+            Write('        var messageOf = function (e) {');
+            Write('            return String((e && e.message) || e);');
+            Write('        };');
+            Write('        var toLf = function (text) {');
+            Write('            return text.split(CR + LF).join(LF).split(CR).join(LF);');
+            Write('        };');
+            Write('        var normalise = function (text) {');
+            Write('            var out = toLf(text);');
+            Write('            var end = out.length;');
+            Write('            while (end > 0 && (out.charAt(end - 1) === LF || out.charAt(end - 1) === \' \' || out.charAt(end - 1) === TAB)) end -= 1;');
+            Write('            return out.slice(0, end) + LF;');
+            Write('        };');
+            Write('        var showStatus = function (text) {');
+            Write('            try {');
+            Write('                if (!line) {');
+            Write('                    var root = document.getElementById(\'sqlstudio\');');
+            Write('                    if (!root) return;');
+            Write('                    line = document.createElement(\'p\');');
+            Write('                    line.setAttribute(\'role\', \'status\');');
+            Write('                    line.setAttribute(\'style\', LINE_STYLE);');
+            Write('                    root.appendChild(line);');
+            Write('                }');
+            Write('                line.textContent = text;');
+            Write('            } catch (e) {}');
+            Write('        };');
+            Write('        var showProgress = function () {');
+            Write('            if (isSettled || !isLineDue) return;');
+            Write('            var text = \'Loading SQL Studio...\';');
+            Write('            if (count > 0) text += \' \' + Math.max(0, Math.min(99, Math.floor((raw.length - head.length) * 100 / count))) + \'%\';');
+            Write('            showStatus(text);');
+            Write('        };');
+            Write('        var settle = function () {');
+            Write('            if (isSettled) return false;');
+            Write('            isSettled = true;');
+            Write('            try {');
+            Write('                if (watchdog !== null) window.clearTimeout(watchdog);');
+            Write('            } catch (e) {}');
+            Write('            try {');
+            Write('                if (lineTimer !== null) window.clearTimeout(lineTimer);');
+            Write('            } catch (e) {}');
+            Write('            try {');
+            Write('                if (reader) reader.cancel().then(null, function () {});');
+            Write('            } catch (e) {}');
+            Write('            try {');
+            Write('                if (controller) controller.abort();');
+            Write('            } catch (e) {}');
+            Write('            return true;');
+            Write('        };');
+            Write('        var start = function () {');
+            Write('            var boot = function () {');
+            Write('                try {');
+            Write('                    window.SQLStudio.boot();');
+            Write('                } catch (e) {');
+            Write('                    try {');
+            Write('                        if (window.console) window.console.error(e);');
+            Write('                    } catch (ignored) {}');
+            Write('                }');
+            Write('            };');
+            Write('            try {');
+            Write('                if (document.readyState === \'loading\') {');
+            Write('                    document.addEventListener(\'DOMContentLoaded\', boot);');
+            Write('                } else {');
+            Write('                    boot();');
+            Write('                }');
+            Write('            } catch (e) {}');
+            Write('        };');
+            Write('        var fail = function (why) {');
+            Write('            try {');
+            Write('                state.source = \'failed\';');
+            Write('                var what = (state.build ? \'build \' + state.build : \'no build\') + \', \' + why;');
+            Write('                tell(\'error\', \'The Frontend did not load (\' + what + \').\');');
+            Write('                var root = document.getElementById(\'sqlstudio\');');
+            Write('                if (!root) return;');
+            Write('                var alertLine = document.createElement(\'p\');');
+            Write('                alertLine.setAttribute(\'role\', \'alert\');');
+            Write('                alertLine.setAttribute(\'style\', LINE_STYLE);');
+            Write('                alertLine.textContent = \'SQL Studio could not load its Frontend (\' + what + \'). Reload the page.\';');
+            Write('                root.textContent = \'\';');
+            Write('                root.appendChild(alertLine);');
+            Write('                line = null;');
+            Write('            } catch (e) {}');
+            Write('        };');
+            Write('        var plainFile = function (why) {');
+            Write('            var isEnded = false;');
+            Write('            var end = function (failure) {');
+            Write('                if (isEnded) return;');
+            Write('                isEnded = true;');
+            Write('                if (failure) {');
+            Write('                    fail(failure);');
+            Write('                } else {');
+            Write('                    state.source = \'one file\';');
+            Write('                    start();');
+            Write('                }');
+            Write('            };');
+            Write('            try {');
+            Write('                state.fallback = why;');
+            Write('                tell(\'warn\', \'Loading the Frontend as one file (\' + why + \').\');');
+            Write('                showStatus(\'Loading SQL Studio...\');');
+            Write('                var script = document.createElement(\'script\');');
+            Write('                script.src = address;');
+            Write('                script.onload = function () {');
+            Write('                    end(isApp() ? \'\' : \'the file did not start\');');
+            Write('                };');
+            Write('                script.onerror = function () {');
+            Write('                    end(\'the file did not arrive\');');
+            Write('                };');
+            Write('                (document.head || document.documentElement).appendChild(script);');
+            Write('            } catch (e) {');
+            Write('                end(\'the file did not arrive\');');
+            Write('            }');
+            Write('        };');
+            Write('        var oneFile = function (why) {');
+            Write('            if (!settle()) return;');
+            Write('            plainFile(why);');
+            Write('        };');
+            Write('        var run = function (text, source) {');
+            Write('            if (!settle()) return;');
+            Write('            try {');
+            Write('                var script = document.createElement(\'script\');');
+            Write('                script.text = text + \'//# sourceURL=\' + (key || address);');
+            Write('                (document.head || document.documentElement).appendChild(script);');
+            Write('            } catch (e) {}');
+            Write('            if (isApp()) {');
+            Write('                state.source = source;');
+            Write('                state.loadedAt = readClock();');
+            Write('                start();');
+            Write('            } else {');
+            Write('                plainFile(\'the downloaded text did not start\');');
+            Write('            }');
+            Write('        };');
+            Write('        var armWatchdog = function () {');
+            Write('            if (watchdog !== null) window.clearTimeout(watchdog);');
+            Write('            watchdog = window.setTimeout(function () {');
+            Write('                oneFile(\'the download stalled\');');
+            Write('            }, 30000);');
+            Write('        };');
+            Write('        var sha256Of = function (text) {');
+            Write('            return window.crypto.subtle.digest(\'SHA-256\', new window.TextEncoder().encode(text)).then(function (buffer) {');
+            Write('                var bytes = new window.Uint8Array(buffer);');
+            Write('                var hex = \'\';');
+            Write('                for (var i = 0; i < bytes.length; i++) hex += (bytes[i] < 16 ? \'0\' : \'\') + bytes[i].toString(16);');
+            Write('                return hex;');
+            Write('            });');
+            Write('        };');
+            Write('        var readCache = function () {');
+            Write('            var isUsable = false;');
+            Write('            try {');
+            Write('                isUsable = !!(window.caches && window.crypto && window.crypto.subtle && window.TextEncoder && window.Response);');
+            Write('            } catch (e) {');
+            Write('                isUsable = false;');
+            Write('            }');
+            Write('            if (!isUsable) return;');
+            Write('            try {');
+            Write('                cacheRead = window.caches.open(\'sqlstudio-frontend\').then(function (opened) {');
+            Write('                    cache = opened;');
+            Write('                    if (isSettled) return null;');
+            Write('                    return opened.match(key);');
+            Write('                }).then(function (response) {');
+            Write('                    if (isSettled || !response) return null;');
+            Write('                    return response.text();');
+            Write('                }).then(function (text) {');
+            Write('                    if (isSettled || typeof text !== \'string\') return null;');
+            Write('                    return sha256Of(text).then(function (hex) {');
+            Write('                        if (isSettled) return null;');
+            Write('                        if (hex === hash) {');
+            Write('                            run(head + text, \'the cache\');');
+            Write('                            return null;');
+            Write('                        }');
+            Write('                        return cache.delete(key);');
+            Write('                    });');
+            Write('                }).then(null, function () {});');
+            Write('            } catch (e) {');
+            Write('                cacheRead = null;');
+            Write('            }');
+            Write('        };');
+            Write('        var readHead = function (isEnd) {');
+            Write('            if (isHeadRead) return;');
+            Write('            var probe = toLf(raw.slice(0, 4096));');
+            Write('            var ends = [];');
+            Write('            var at = probe.indexOf(LF);');
+            Write('            while (at !== -1 && ends.length < 5) {');
+            Write('                ends.push(at);');
+            Write('                at = probe.indexOf(LF, at + 1);');
+            Write('            }');
+            Write('            if (ends.length < 5 && raw.length < 4096 && !isEnd) return;');
+            Write('            isHeadRead = true;');
+            Write('            if (ends.length < 5) return;');
+            Write('            var fourth = probe.slice(ends[2] + 1, ends[3]);');
+            Write('            var open = \'/\' + \'*ss sha256 \';');
+            Write('            var close = \'*\' + \'/\';');
+            Write('            if (fourth.slice(0, open.length) !== open || fourth.slice(-close.length) !== close) return;');
+            Write('            var named = fourth.slice(open.length, fourth.length - close.length);');
+            Write('            var gap = named.indexOf(\' chars \');');
+            Write('            if (gap === -1 || !/^[0-9a-f]{64}$/.test(named.slice(0, gap)) || !/^[0-9]+$/.test(named.slice(gap + 7))) return;');
+            Write('            hash = named.slice(0, gap);');
+            Write('            count = Number(named.slice(gap + 7));');
+            Write('            head = probe.slice(0, ends[4] + 1);');
+            Write('            key = address + (address.indexOf(\'?\') === -1 ? \'?\' : \'&\') + \'ssBuild=\' + hash;');
+            Write('            state.build = hash.slice(0, 8);');
+            Write('            readCache();');
+            Write('        };');
+            Write('        var store = function (text) {');
+            Write('            try {');
+            Write('                if (!(window.crypto && window.crypto.subtle && window.TextEncoder)) return;');
+            Write('                var body = text.slice(head.length);');
+            Write('                (cacheRead || window.Promise.resolve(null)).then(function () {');
+            Write('                    return sha256Of(body);');
+            Write('                }).then(function (hex) {');
+            Write('                    if (hex !== hash) {');
+            Write('                        state.note = \'the file differs from build \' + state.build + \' as it was built\';');
+            Write('                        return null;');
+            Write('                    }');
+            Write('                    if (!cache) return null;');
+            Write('                    return cache.keys().then(function (requests) {');
+            Write('                        var older = [];');
+            Write('                        for (var i = 0; i < requests.length; i++) {');
+            Write('                            var url = requests[i].url;');
+            Write('                            if (url !== key && (url.indexOf(address + \'?ssBuild=\') === 0 || url.indexOf(address + \'&ssBuild=\') === 0)) older.push(cache.delete(requests[i]));');
+            Write('                        }');
+            Write('                        return window.Promise.all(older);');
+            Write('                    }).then(null, function () {}).then(function () {');
+            Write('                        return cache.put(key, new window.Response(body));');
+            Write('                    });');
+            Write('                }).then(null, function () {});');
+            Write('            } catch (e) {}');
+            Write('        };');
+            Write('        var pump = function () {');
+            Write('            reader.read().then(function (result) {');
+            Write('                if (isSettled) return;');
+            Write('                try {');
+            Write('                    if (result.done) {');
+            Write('                        raw += decoder.decode();');
+            Write('                        readHead(true);');
+            Write('                        var text = normalise(raw);');
+            Write('                        run(text, \'one download\');');
+            Write('                        if (state.source === \'one download\' && hash) store(text);');
+            Write('                        return;');
+            Write('                    }');
+            Write('                    armWatchdog();');
+            Write('                    raw += decoder.decode(result.value, { stream: true });');
+            Write('                    readHead(false);');
+            Write('                    showProgress();');
+            Write('                    pump();');
+            Write('                } catch (e) {');
+            Write('                    oneFile(\'the loader failed\');');
+            Write('                }');
+            Write('            }, function (e) {');
+            Write('                if (isSettled) return;');
+            Write('                oneFile(messageOf(e));');
+            Write('            }).then(null, function () {');
+            Write('                oneFile(\'the loader failed\');');
+            Write('            });');
+            Write('        };');
+            Write('        if (window.name === \'sqlstudio-renew\') return;');
+            Write('        if (window.SQLStudioLoad || isApp() || !address) return;');
+            Write('        state = {');
+            Write('            build: \'\',');
+            Write('            source: \'\',');
+            Write('            startedAt: readClock(),');
+            Write('            loadedAt: null,');
+            Write('            fallback: \'\',');
+            Write('            note: \'\'');
+            Write('        };');
+            Write('        window.SQLStudioLoad = state;');
+            Write('        armWatchdog();');
+            Write('        lineTimer = window.setTimeout(function () {');
+            Write('            try {');
+            Write('                isLineDue = true;');
+            Write('                showProgress();');
+            Write('            } catch (e) {');
+            Write('                oneFile(\'the loader failed\');');
+            Write('            }');
+            Write('        }, 1500);');
+            Write('        if (!window.fetch || !window.Promise || !window.TextDecoder || !window.URL) {');
+            Write('            oneFile(NO_STREAM);');
+            Write('            return;');
+            Write('        }');
+            Write('        var parsed = null;');
+            Write('        try {');
+            Write('            parsed = new window.URL(address, window.location.href);');
+            Write('        } catch (e) {');
+            Write('            parsed = null;');
+            Write('        }');
+            Write('        if (!parsed || parsed.origin !== window.location.origin) {');
+            Write('            oneFile(\'the Frontend is on another domain than the page\');');
+            Write('            return;');
+            Write('        }');
+            Write('        address = parsed.href.split(\'#\')[0];');
+            Write('        var options = { credentials: \'same-origin\' };');
+            Write('        if (window.AbortController) {');
+            Write('            controller = new window.AbortController();');
+            Write('            options.signal = controller.signal;');
+            Write('        }');
+            Write('        window.fetch(address, options).then(function (response) {');
+            Write('            if (isSettled) return;');
+            Write('            try {');
+            Write('                armWatchdog();');
+            Write('                if (response.status !== 200) {');
+            Write('                    oneFile(\'the Frontend answered \' + response.status);');
+            Write('                    return;');
+            Write('                }');
+            Write('                if (!response.body || !response.body.getReader) {');
+            Write('                    oneFile(NO_STREAM);');
+            Write('                    return;');
+            Write('                }');
+            Write('                reader = response.body.getReader();');
+            Write('                decoder = new window.TextDecoder(\'utf-8\');');
+            Write('                pump();');
+            Write('            } catch (e) {');
+            Write('                oneFile(\'the loader failed\');');
+            Write('            }');
+            Write('        }, function (e) {');
+            Write('            if (isSettled) return;');
+            Write('            oneFile(messageOf(e));');
+            Write('        }).then(null, function () {');
+            Write('            oneFile(\'the loader failed\');');
+            Write('        });');
+            Write('    } catch (e) {');
+            Write('        if (state) oneFile(\'the loader failed\');');
+            Write('    }');
+            Write('}());');
+            Write('<\/script>');
+            /* LOADER BLOCK, LAST LINE. */
+
             /* L3: the loader is pinned to an exact version and verified with Subresource Integrity;
             docs/DEPLOYMENT.md explains what this covers and how the hash was produced. */
             Write('<script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js" integrity="sha384-pHG02SG8pId94Np3AbPmBEJ1yPqaH0IkJGLSNGXYmuGhkazT8Lr/57WYpbkGjJtu" crossorigin="anonymous"><\/script>');
-            Write('<script src="' + frontendURL + '"><\/script>');
 
+            /* Once the page has been read to its end: nothing in the hidden frame of a background renewal,
+            which needs none of the app. Where the loader above has started, it has left
+            window.SQLStudioLoad, and the rest is the loader's: it starts the app, or shows its own line when
+            it cannot. A Frontend from before 1.5.0 starts anew at every boot() call, so the app must have one
+            caller. Where the loader's block was deleted, or the loader returned at once, the app is started
+            when it is in the page. Otherwise the Frontend's address is loaded in one script tag, as every
+            Cloud Page before 1.5.0 loads it, and when that leaves no app the page says so in one line. No
+            stylesheet is there yet, so the line brings its own colours, which read on the dark and on the
+            light background painted above. */
             Write('<script>');
             Write('    function ssBoot() {');
+            Write('        if (window.name === \'sqlstudio-renew\') return;');
+            Write('        if (window.SQLStudioLoad) return;');
             Write('        if (window.SQLStudio && typeof window.SQLStudio.boot === \'function\') {');
             Write('            window.SQLStudio.boot();');
+            Write('            return;');
             Write('        }');
+            Write('        var showError = function () {');
+            Write('            var root = document.getElementById(\'sqlstudio\');');
+            Write('            if (!root) return;');
+            Write('            var line = document.createElement(\'p\');');
+            Write('            line.setAttribute(\'role\', \'alert\');');
+            Write('            line.setAttribute(\'style\', \'display:inline-block;margin:24px;padding:12px 16px;border-radius:4px;background:#4A4A4A;color:#FFFFFF;font:14px/1.5 system-ui,sans-serif\');');
+            Write('            line.textContent = \'SQL Studio could not load its Frontend. Reload the page.\';');
+            Write('            root.textContent = \'\';');
+            Write('            root.appendChild(line);');
+            Write('        };');
+            Write('        var script = document.createElement(\'script\');');
+            Write('        script.src = \'' + frontendAddress + '\';');
+            Write('        script.onload = function () {');
+            Write('            if (window.SQLStudio && typeof window.SQLStudio.boot === \'function\') {');
+            Write('                window.SQLStudio.boot();');
+            Write('            } else {');
+            Write('                showError();');
+            Write('            }');
+            Write('        };');
+            Write('        script.onerror = showError;');
+            Write('        (document.head || document.documentElement).appendChild(script);');
             Write('    }');
             Write('    if (document.readyState === \'loading\') {');
             Write('        document.addEventListener(\'DOMContentLoaded\', ssBoot);');

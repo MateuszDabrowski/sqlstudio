@@ -1,24 +1,24 @@
 {
-  "version": "1.4.2",
-  "date": "2026-10-22",
+  "version": "1.5.0",
+  "date": "2026-11-15",
   "highlights": [
-    "Built on 400 tests of MCE's SQL engine: full check of queries the SQL Server engine refuses, breaks or fails on, and what it says when it does. Everything below comes from them.",
-    "Much better lint: SQL Studio now flags the usual causes of a run that fails with no reason, no longer flags valid SQL that MCE accepts, and links each finding to the section of my articles that explains it.",
-    "New warnings in Save As: Save As now warns before you save a Query Activity whose run would fail on a value too long for its field, text that is no date or number in a Date or Number field, a NULL in a required field or a repeated key.",
-    "Claude skill, updated: SF MCE SQL now knows the new rules and the facts from those tests, so Claude writes SQL the way MCE runs it. Get it from Help > Write SQL with Claude.",
-    "Update only the Frontend: if you run 1.4.0 or 1.4.1, replace only the Frontend Code Resource. The Backend and the Cloud Page are unchanged, so Help > About may still show Backend 1.4.0."
+    "See what a JOIN returns: rest the pointer on a JOIN and a Venn shows which rows each table keeps. SQL Studio warns when a WHERE turns a LEFT JOIN into an inner one.",
+    "See which dates a condition keeps: rest the pointer on a date function and a timeline shows the window it keeps, relative to the run, with time zones.",
+    "Document a query: Document opens the query as a document, with what its joins return, its date filters, its target and its checks, ready for Confluence, Jira or Markdown. Its data model and lineage diagrams in Diagramforce are still one click away.",
+    "Faster across the board: SQL Studio opens, runs queries and saves significantly faster.",
+    "Paste all three files: replace the Frontend, the Backend and the Cloud Page. An older Cloud Page still works, but opens slower."
   ],
   "highlightLeads": [
-    "Built on 400 tests of MCE's SQL engine:",
-    "Much better lint:",
-    "New warnings in Save As:",
-    "Claude skill, updated:",
-    "Update only the Frontend:"
+    "See what a JOIN returns:",
+    "See which dates a condition keeps:",
+    "Document a query:",
+    "Faster across the board:",
+    "Paste all three files:"
   ],
   "updateGuide": "https://github.com/MateuszDabrowski/sqlstudio/blob/main/docs/DEPLOYMENT.md#8-updating",
   "changelog": "https://github.com/MateuszDabrowski/sqlstudio/blob/main/CHANGELOG.md",
   "skill": {
-    "version": "1.4.2",
+    "version": "1.5.0",
     "download": "https://github.com/MateuszDabrowski/sqlstudio/raw/main/skill/sf-mce-sql.skill"
   }
 }
