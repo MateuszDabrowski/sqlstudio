@@ -2,6 +2,16 @@
 
 All notable changes to SQL Studio are documented in this file.
 
+## 1.5.1 - 2026-11-30
+
+The companion Claude skill now ships inside the SQL Studio plugin, which Claude lists beside the skills a user uploads. People add the plugin from the author's marketplace, `MateuszDabrowski/claude`, or as a file to upload. Help > Write SQL with Claude says how. Only the Frontend changes. The Backend and the Cloud Page change only their version number, so pasting the Frontend alone is enough, and 1.5.0 can stay.
+
+- **The SQL Studio plugin:** the `sf-mce-sql` skill now ships inside a plugin, with the same lint, fixes, Format, System Data Views and style guide. In Claude, open Customize > Plugins > Add > Add marketplace, enter `MateuszDabrowski/claude` and add SQL Studio. For new versions, turn on Sync automatically for that marketplace, or select Check for updates. In Claude Code, run `claude plugin marketplace add MateuszDabrowski/claude`, then `claude plugin install sql-studio@mateuszdabrowski`. To update it there, run `claude plugin update sql-studio@mateuszdabrowski`, or turn on auto-update for the marketplace under Marketplaces in `/plugin`.
+- **Write SQL with Claude downloads the plugin file:** the dialog saves `sql-studio.plugin`, which Add > Upload plugin takes, and lists the ways to add it. It also tells you to remove the earlier sf-mce-sql skill under Customize > Skills, and in Claude Code to delete `~/.claude/skills/sf-mce-sql` if you unzipped it there, so Claude does not have two copies.
+- **A Get the Claude plugin button in the update notice:** it replaces the Get the Claude skill button and reads the `plugin` entry of the release's `latest.json`, so it shows nothing for a release that has none.
+- **The old skill download keeps working:** `skill/sf-mce-sql.skill` stays in the public repository and is built from the same skill at each release, so SQL Studio 1.5.0 downloads it as before.
+- **The skill's version check gives the right advice:** the plugin's copy of `scripts/check-version.js` says to update the plugin, in Claude with Check for updates or Sync automatically on the marketplace, and in Claude Code with `claude plugin update sql-studio@mateuszdabrowski`. It knows it is the plugin's copy from a field the build writes, so this holds in Claude's chat too, which copies the skill's folder without the plugin around it. The copy in `sf-mce-sql.skill` gives the download advice it gave before, now with Customize > Skills.
+
 ## 1.5.0 - 2026-11-15
 
 ### Highlights

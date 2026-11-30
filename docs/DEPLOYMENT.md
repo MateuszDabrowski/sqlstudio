@@ -371,6 +371,8 @@ If you added a `snippetsDE` or an `existingTargets` line to the Backend's settin
 
 SQL Studio tells its users about a new release itself. Once a day per browser it reads `latest.json` from the public repository on GitHub, sending no cookies and no page address, and shows an Update badge in the toolbar when a newer version is out. The badge opens the release's key changes and a link to this section. A browser that cannot reach GitHub simply never shows it.
 
+The Claude plugin is no part of the deployment, and an admin pastes nothing for it. Help > Write SQL with Claude tells each user how to add the SQL Studio plugin to Claude: add the author's marketplace `MateuszDabrowski/claude` and install SQL Studio from it, or upload `sql-studio.plugin` from the public repository. A plugin from the marketplace updates when its user turns on Sync automatically or selects Check for updates in Claude, or runs `claude plugin update sql-studio@mateuszdabrowski` in Claude Code.
+
 Code Resources and Cloud Pages take a few minutes to go live after publishing. On the author's account a Frontend that was published served the new file about 30 seconds later, while the publish dialog in Web Studio was still spinning, so the build id in About, not the dialog, says whether the new file is live. Until it is live, a mix of old and new versions can answer, and an old Cloud Page with a new Backend can even send users round in circles. Wait about five minutes after publishing before you test, then do a hard refresh.
 
 ## Troubleshooting

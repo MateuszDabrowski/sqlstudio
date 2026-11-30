@@ -26,6 +26,10 @@ SQL Studio is one Cloud Page, two Code Resources and an Installed Package. An ad
 
 To update, keep each file's settings section and replace everything below its "APP CODE" line. To update to 1.5.0, paste all three files: the new Cloud Page keeps the Frontend in the browser, so that a later open of the same build does not download it again. The older Cloud Page works with the new Frontend and keeps no copy. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), step 8, has the steps. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
+## Write SQL with Claude
+
+The SQL Studio plugin gives Claude SQL Studio's lint, fixes and Format, the System Data Views with their fields, and my SQL style guide, so the SQL it writes for a Query Activity avoids what MCE refuses. It is no part of the deployment, and nobody has to paste it. In Claude, open Customize > Plugins > Add > Add marketplace, enter `MateuszDabrowski/claude`, my marketplace, and add SQL Studio. For new versions, turn on Sync automatically for that marketplace, or select Check for updates. Or choose Add > Upload plugin and take [`plugin/sql-studio.plugin`](plugin/sql-studio.plugin). In Claude Code, run `claude plugin marketplace add MateuszDabrowski/claude`, then `claude plugin install sql-studio@mateuszdabrowski`. To update it there, run `claude plugin update sql-studio@mateuszdabrowski`, or turn on auto-update for the marketplace under Marketplaces in `/plugin`. Help > Write SQL with Claude in SQL Studio says the same. The plugin's scripts run with Node, and [its README](plugin/sql-studio/README.md) says what they send, which is nothing but a request for `latest.json`. If you uploaded the earlier sf-mce-sql skill, remove it under Customize > Skills, and in Claude Code delete `~/.claude/skills/sf-mce-sql` if you unzipped it there, so Claude does not have two copies. `skill/sf-mce-sql.skill` stays for SQL Studio 1.5.0.
+
 ## Refresh tokens
 
 SQL Studio does not use OAuth refresh tokens, so a session lasts about 20 minutes. SQL Studio renews it in the background while you use it. [docs/EXTENDING.md](docs/EXTENDING.md) explains why, and what it takes to add them.

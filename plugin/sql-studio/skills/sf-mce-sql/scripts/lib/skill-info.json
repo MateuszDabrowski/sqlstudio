@@ -1,0 +1,11 @@
+{
+  "name": "sf-mce-sql",
+  "version": "1.5.1",
+  "downloadUrl": "https://github.com/MateuszDabrowski/sqlstudio/raw/main/skill/sf-mce-sql.skill",
+  "versionUrl": "https://raw.githubusercontent.com/MateuszDabrowski/sqlstudio/main/latest.json",
+  "pluginDownloadUrl": "https://github.com/MateuszDabrowski/sqlstudio/raw/main/plugin/sql-studio.plugin",
+  "pluginName": "sql-studio",
+  "marketplace": "MateuszDabrowski/claude",
+  "marketplaceName": "mateuszdabrowski",
+  "channel": "plugin"
+}
